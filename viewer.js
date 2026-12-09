@@ -2,15 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const modelURL = new URL('./bear-prototype-life-v3-v2.glb', import.meta.url);
+const modelURL = new URL('./pulaski/demo/bear-run.glb', import.meta.url);
 
 export async function start(state) {
   const stage = document.querySelector('#stage');
   const idle = document.querySelector('#idle');
   const walk = document.querySelector('#walk');
+  const run = document.querySelector('#run');
   const pause = document.querySelector('#pause');
   const reset = document.querySelector('#reset');
-  const buttons = [idle, walk, pause, reset];
+  const buttons = [idle, walk, run, pause, reset];
 
   let renderer;
   try {
@@ -23,7 +24,7 @@ export async function start(state) {
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', 'Orbit around Crowned Bear');
   canvas.setAttribute('aria-describedby', 'orbit-help');
-  canvas.setAttribute('aria-keyshortcuts', 'I W');
+  canvas.setAttribute('aria-keyshortcuts', 'I W R');
   canvas.hidden = true;
   renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -36,7 +37,7 @@ export async function start(state) {
     if (state.dataset.state !== 'error') state.textContent = 'Preparing textures and clips…';
     gltf = await new GLTFLoader().parseAsync(bytes, new URL('.', modelURL).href);
     const textures = await gltf.parser.getDependencies('texture');
-    if (textures.length !== 3 || textures.some((texture) => !texture?.image)) {
+    if (!textures.length || textures.length !== gltf.parser.json.textures.length || textures.some((texture) => !texture?.image)) {
       throw new Error('textures');
     }
   } catch (error) {
@@ -46,7 +47,8 @@ export async function start(state) {
 
   const idleClip = THREE.AnimationClip.findByName(gltf.animations, 'Idle');
   const walkClip = THREE.AnimationClip.findByName(gltf.animations, 'Walk');
-  if (!idleClip || !walkClip) {
+  const runClip = THREE.AnimationClip.findByName(gltf.animations, 'Run');
+  if (!idleClip || !walkClip || !runClip) {
     renderer.dispose();
     throw new Error('The GLB is missing an animation clip.');
   }
@@ -97,7 +99,7 @@ export async function start(state) {
 
   canvas.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const clipButton = { i: idle, w: walk }[event.key.toLowerCase()];
+    const clipButton = { i: idle, w: walk, r: run }[event.key.toLowerCase()];
     if (clipButton) {
       event.preventDefault();
       clipButton.click();
@@ -121,6 +123,7 @@ export async function start(state) {
   const mixer = new THREE.AnimationMixer(gltf.scene);
   const idleAction = mixer.clipAction(idleClip);
   const walkAction = mixer.clipAction(walkClip);
+  const runAction = mixer.clipAction(runClip);
   let currentAction;
   let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -131,6 +134,7 @@ export async function start(state) {
     action.reset().play();
     mixer.update(0);
     idle.setAttribute('aria-pressed', String(action === idleAction));
+    run.setAttribute('aria-pressed', String(action === runAction));
     walk.setAttribute('aria-pressed', String(action === walkAction));
   }
 
@@ -139,6 +143,7 @@ export async function start(state) {
   }
 
   idle.addEventListener('click', () => select(idleAction));
+  run.addEventListener('click', () => select(runAction));
   walk.addEventListener('click', () => select(walkAction));
   pause.addEventListener('click', () => {
     paused = !paused;
@@ -158,7 +163,8 @@ export async function start(state) {
   });
 
   const initialClip = new URLSearchParams(location.search).get('clip');
-  select(initialClip === 'walk' ? walkAction : idleAction);
+  const initialActions = new Map([['walk', walkAction], ['run', runAction]]);
+  select(initialActions.get(initialClip) ?? idleAction);
   updatePauseLabel();
   canvas.hidden = false;
   resize();
